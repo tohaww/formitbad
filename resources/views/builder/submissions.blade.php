@@ -225,18 +225,31 @@
 
                 const data = await res.json();
                 if (res.ok) {
-                    alert(data.message || 'Sinkronisasi berhasil dijalankan.');
+                    await showCenterAlert({
+                        title: 'Sinkronisasi Berhasil',
+                        message: data.message || 'Sinkronisasi berhasil dijalankan.',
+                        type: 'success'
+                    });
                     location.reload();
                 } else {
-                    alert('Gagal: ' + (data.message || 'Terjadi kesalahan'));
+                    showCenterAlert({
+                        title: 'Sinkronisasi Gagal',
+                        message: data.message || 'Terjadi kesalahan.',
+                        type: 'error'
+                    });
                 }
             } catch(e) {
-                alert('Gagal menghubungi server.');
+                showCenterAlert({
+                    title: 'Kesalahan Jaringan',
+                    message: 'Gagal menghubungi server.',
+                    type: 'error'
+                });
             } finally {
                 btn.disabled = false;
             }
         }
     </script>
+    @include('partials.center-alert')
     @include('partials.session-timeout')
 </body>
 </html>

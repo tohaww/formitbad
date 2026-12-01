@@ -1121,7 +1121,7 @@
     <!-- MODAL 3: CENTERED CONFIRMATION MODAL -->
     <div
         id="genericConfirmModal"
-        class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 hidden opacity-0 transition-opacity duration-200"
+        class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-[90] flex items-center justify-center p-4 hidden opacity-0 transition-opacity duration-200"
     >
         <div
             id="genericModalCard"
@@ -1562,7 +1562,11 @@
                     }
                     setSaveStatus('saved');
                     if (isManual) {
-                        alert('Susunan formulir berhasil disimpan!');
+                        showCenterAlert({
+                            title: 'Tersimpan!',
+                            message: 'Susunan formulir berhasil disimpan!',
+                            type: 'success'
+                        });
                     }
                 } else {
                     setSaveStatus('error');
@@ -1669,12 +1673,20 @@
 
             const data = await response.json();
             if (response.ok && data.status === 'success') {
-                alert('Pengaturan form berhasil diperbarui!');
+                showCenterAlert({
+                    title: 'Pengaturan Disimpan',
+                    message: 'Pengaturan form berhasil diperbarui!',
+                    type: 'success'
+                });
                 document.getElementById('navFormTitle').innerText = payload.title;
                 document.getElementById('canvasFormTitle').innerText = payload.title;
                 document.getElementById('canvasFormDesc').innerText = payload.description;
             } else {
-                alert('Gagal menyimpan pengaturan: ' + (data.message || 'Periksa kembali input Anda.'));
+                showCenterAlert({
+                    title: 'Gagal Menyimpan',
+                    message: data.message || 'Periksa kembali input Anda.',
+                    type: 'error'
+                });
             }
         }
 
@@ -1700,9 +1712,17 @@
 
             const data = await response.json();
             if (response.ok && data.status === 'success') {
-                alert('Halaman Thank You berhasil disimpan!');
+                showCenterAlert({
+                    title: 'Halaman Thank You Disimpan',
+                    message: 'Halaman Thank You berhasil disimpan!',
+                    type: 'success'
+                });
             } else {
-                alert('Gagal menyimpan Thank You Page: ' + (data.message || 'Error'));
+                showCenterAlert({
+                    title: 'Gagal Menyimpan',
+                    message: 'Gagal menyimpan Thank You Page: ' + (data.message || 'Error'),
+                    type: 'error'
+                });
             }
         }
 
@@ -1809,7 +1829,11 @@
             const targetFieldId = document.getElementById('condTargetField').value;
 
             if (ifFieldId === targetFieldId) {
-                alert('Pertanyaan pemicu dan pertanyaan target tidak boleh sama!');
+                showCenterAlert({
+                    title: 'Aturan Tidak Valid',
+                    message: 'Pertanyaan pemicu dan pertanyaan target tidak boleh sama!',
+                    type: 'warning'
+                });
                 return;
             }
 
@@ -1977,19 +2001,37 @@
                 const data = await response.json();
 
                 if (response.ok && data.status === 'success') {
-                    alert('Berhasil! ' + data.message);
+                    await showCenterAlert({
+                        title: 'Spreadsheet Dibuat!',
+                        message: data.message,
+                        type: 'success'
+                    });
                     await loadIntegrationsStatus();
                     closeGoogleSheetsModal();
                     if (data.data && data.data.spreadsheet_url) {
-                        if (confirm('Buka Google Sheets yang baru dibuat sekarang?')) {
+                        const openNow = await showCenterConfirm({
+                            title: 'Buka Google Sheets?',
+                            message: 'Buka Google Sheets yang baru dibuat di tab baru sekarang?',
+                            confirmText: 'Ya, Buka Sekarang',
+                            isDanger: false
+                        });
+                        if (openNow) {
                             window.open(data.data.spreadsheet_url, '_blank');
                         }
                     }
                 } else {
-                    alert('Gagal membuat spreadsheet otomatis: ' + (data.message || 'Error'));
+                    showCenterAlert({
+                        title: 'Gagal Membuat Spreadsheet',
+                        message: data.message || 'Terjadi kesalahan saat membuat spreadsheet otomatis.',
+                        type: 'error'
+                    });
                 }
             } catch (err) {
-                alert('Terjadi kesalahan jaringan.');
+                showCenterAlert({
+                    title: 'Kesalahan Jaringan',
+                    message: 'Terjadi kesalahan jaringan saat menghubungi server.',
+                    type: 'error'
+                });
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg><span>Buat Spreadsheet Otomatis di Google Drive</span>`;
@@ -2015,12 +2057,20 @@
 
                 const data = await response.json();
                 if (response.ok) {
-                    alert('Koneksi akun Google berhasil diputuskan.');
+                    await showCenterAlert({
+                        title: 'Akun Diputuskan',
+                        message: 'Koneksi akun Google berhasil diputuskan.',
+                        type: 'success'
+                    });
                     await loadIntegrationsStatus();
                     openGoogleSheetsModal();
                 }
             } catch (err) {
-                alert('Terjadi kesalahan jaringan.');
+                showCenterAlert({
+                    title: 'Kesalahan Jaringan',
+                    message: 'Terjadi kesalahan jaringan saat menghubungi server.',
+                    type: 'error'
+                });
             }
         }
 
@@ -2081,7 +2131,11 @@
             const btn = document.getElementById('btnSaveSheets');
 
             if (!spreadsheetId) {
-                alert('Spreadsheet ID wajib diisi.');
+                showCenterAlert({
+                    title: 'Data Belum Lengkap',
+                    message: 'Spreadsheet ID wajib diisi.',
+                    type: 'warning'
+                });
                 return;
             }
 
@@ -2106,14 +2160,26 @@
                 const data = await response.json();
 
                 if (response.ok && data.status === 'success') {
-                    alert('Integrasi Google Sheets berhasil disimpan!');
+                    await showCenterAlert({
+                        title: 'Integrasi Tersimpan',
+                        message: 'Integrasi Google Sheets berhasil disimpan!',
+                        type: 'success'
+                    });
                     await loadIntegrationsStatus();
                     closeGoogleSheetsModal();
                 } else {
-                    alert('Gagal menyimpan: ' + (data.message || 'Periksa kembali data'));
+                    showCenterAlert({
+                        title: 'Gagal Menyimpan',
+                        message: data.message || 'Periksa kembali data Anda.',
+                        type: 'error'
+                    });
                 }
             } catch (err) {
-                alert('Terjadi kesalahan jaringan.');
+                showCenterAlert({
+                    title: 'Kesalahan Jaringan',
+                    message: 'Terjadi kesalahan jaringan saat menghubungi server.',
+                    type: 'error'
+                });
             } finally {
                 btn.disabled = false;
                 btn.innerText = 'Save & Connect';
@@ -2139,14 +2205,26 @@
 
                 const data = await response.json();
                 if (response.ok && data.status === 'success') {
-                    alert(data.message);
+                    await showCenterAlert({
+                        title: 'Integrasi Diputuskan',
+                        message: data.message,
+                        type: 'success'
+                    });
                     await loadIntegrationsStatus();
                     closeGoogleSheetsModal();
                 } else {
-                    alert('Gagal memutuskan integrasi: ' + (data.message || 'Error'));
+                    showCenterAlert({
+                        title: 'Gagal Memutuskan Integrasi',
+                        message: data.message || 'Terjadi kesalahan.',
+                        type: 'error'
+                    });
                 }
             } catch (err) {
-                alert('Terjadi kesalahan jaringan.');
+                showCenterAlert({
+                    title: 'Kesalahan Jaringan',
+                    message: 'Terjadi kesalahan jaringan saat menghubungi server.',
+                    type: 'error'
+                });
             }
         }
 
@@ -2227,7 +2305,11 @@
             const btn = document.getElementById('btnSaveWebhook');
 
             if (!url) {
-                alert('Webhook Target URL wajib diisi.');
+                showCenterAlert({
+                    title: 'Data Belum Lengkap',
+                    message: 'Webhook Target URL wajib diisi.',
+                    type: 'warning'
+                });
                 return;
             }
 
@@ -2251,14 +2333,26 @@
                 const data = await response.json();
 
                 if (response.ok && data.status === 'success') {
-                    alert('Integrasi Webhook berhasil disimpan!');
+                    await showCenterAlert({
+                        title: 'Webhook Tersimpan',
+                        message: 'Integrasi Webhook berhasil disimpan!',
+                        type: 'success'
+                    });
                     await loadIntegrationsStatus();
                     closeWebhooksModal();
                 } else {
-                    alert('Gagal menyimpan: ' + (data.message || 'Periksa kembali data'));
+                    showCenterAlert({
+                        title: 'Gagal Menyimpan',
+                        message: data.message || 'Periksa kembali data Anda.',
+                        type: 'error'
+                    });
                 }
             } catch (err) {
-                alert('Terjadi kesalahan jaringan.');
+                showCenterAlert({
+                    title: 'Kesalahan Jaringan',
+                    message: 'Terjadi kesalahan jaringan saat menghubungi server.',
+                    type: 'error'
+                });
             } finally {
                 btn.disabled = false;
                 btn.innerText = 'Save & Connect';
@@ -2284,14 +2378,26 @@
 
                 const data = await response.json();
                 if (response.ok && data.status === 'success') {
-                    alert(data.message);
+                    await showCenterAlert({
+                        title: 'Webhook Diputuskan',
+                        message: data.message,
+                        type: 'success'
+                    });
                     await loadIntegrationsStatus();
                     closeWebhooksModal();
                 } else {
-                    alert('Gagal memutuskan integrasi: ' + (data.message || 'Error'));
+                    showCenterAlert({
+                        title: 'Gagal Memutuskan Integrasi',
+                        message: data.message || 'Terjadi kesalahan.',
+                        type: 'error'
+                    });
                 }
             } catch (err) {
-                alert('Terjadi kesalahan jaringan.');
+                showCenterAlert({
+                    title: 'Kesalahan Jaringan',
+                    message: 'Terjadi kesalahan jaringan saat menghubungi server.',
+                    type: 'error'
+                });
             }
         }
 
@@ -2619,6 +2725,7 @@
             }
         });
     </script>
+    @include('partials.center-alert')
     @include('partials.session-timeout')
 </body>
 </html>
