@@ -63,8 +63,8 @@ class GoogleAuthController extends Controller
 
             $user = $this->googleAuthService->findOrCreateUser($googleUser);
 
-            // Log in via standard session
-            Auth::login($user, true);
+            // Log in via standard session without persistent "remember me" cookie
+            $this->loginWithShortSession($request, $user);
 
             // Create Sanctum API token
             $token = $user->createToken('google-auth-token')->plainTextToken;
@@ -126,12 +126,21 @@ class GoogleAuthController extends Controller
      */
     public function logout(Request $request): JsonResponse|RedirectResponse
     {
-        if ($request->user()) {
+        if ($user = $request->user()) {
             // Revoke current token if using Sanctum
-            $request->user()->currentAccessToken()?->delete();
+            $user->currentAccessToken()?->delete();
+
+            if ($user->remember_token) {
+                $user->forceFill(['remember_token' => null])->save();
+            }
         }
 
         Auth::guard('web')->logout();
+
+        $recallerCookie = Auth::guard('web')->getRecallerName();
+        if ($request->cookies->has($recallerCookie)) {
+            \Illuminate\Support\Facades\Cookie::queue(\Illuminate\Support\Facades\Cookie::forget($recallerCookie));
+        }
 
         if ($request->hasSession()) {
             $request->session()->invalidate();
@@ -145,7 +154,11 @@ class GoogleAuthController extends Controller
             ]);
         }
 
-        return redirect()->route('login')->with('message', 'Anda telah berhasil logout.');
+        $message = $request->query('reason') === 'timeout'
+            ? 'Sesi Anda telah berakhir otomatis karena tidak aktif selama 5 menit. Silakan login kembali.'
+            : 'Anda telah berhasil logout.';
+
+        return redirect()->route('login')->with('message', $message);
     }
 
     /**
@@ -202,7 +215,7 @@ class GoogleAuthController extends Controller
                 ]);
 
                 if (!Auth::check()) {
-                    Auth::login($user, true);
+                    $this->loginWithShortSession($request, $user);
                 }
             }
 

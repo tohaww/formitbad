@@ -48,9 +48,15 @@ Route::get('/f/{slug}', [PublicFormController::class, 'renderView'])->name('form
 // =========================================================================
 Route::middleware('auth')->group(function () {
 
-    // User Logout
+    // User Logout & Session Keep-Alive
     Route::post('/logout', [GoogleAuthController::class, 'logout'])->name('logout');
     Route::get('/logout', [GoogleAuthController::class, 'logout'])->name('logout.get');
+    Route::post('/session/keep-alive', function (\Illuminate\Http\Request $request) {
+        return response()->json([
+            'status' => 'ok',
+            'expires_in' => max(60, (int) config('session.lifetime', 5) * 60),
+        ]);
+    })->name('session.keep_alive');
 
     // 1. Dashboard Beranda ("My Forms" Jotform-Style)
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');

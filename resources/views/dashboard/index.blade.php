@@ -404,6 +404,7 @@
             if (e.target === e.currentTarget) closeDeleteModal();
         });
     </script>
+    @include('partials.session-timeout')
 </body>
 </html>
 

@@ -38,7 +38,7 @@ class LoginController extends Controller
             ]
         );
 
-        Auth::login($user, true);
+        $this->loginWithShortSession($request, $user);
 
         return redirect()->route('dashboard')->with('success', 'Berhasil masuk dalam mode pengembang (Local Dev).');
     }
