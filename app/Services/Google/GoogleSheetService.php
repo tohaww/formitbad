@@ -95,46 +95,129 @@ class GoogleSheetService
     }
 
     /**
-     * Create Google Sheets client using user's OAuth access & refresh tokens.
+     * Instantiate a raw Google OAuth Client configured for Sheets & Drive.
      */
-    public function createUserOAuthService(User $user): Sheets
+    protected function makeOAuthClient(): Client
+    {
+        $client = new Client();
+        $client->setApplicationName(config('app.name', 'CustomFormBuilder'));
+        $client->setClientId(config('services.google.client_id', env('GOOGLE_CLIENT_ID')));
+        $client->setClientSecret(config('services.google.client_secret', env('GOOGLE_CLIENT_SECRET')));
+        $client->addScope(Sheets::SPREADSHEETS);
+        $client->addScope('https://www.googleapis.com/auth/drive.file');
+
+        return $client;
+    }
+
+    /**
+     * Create Google Sheets client using user's OAuth access & refresh tokens.
+     *
+     * @throws GoogleSheetException
+     */
+    public function createUserOAuthService(User $user, bool $forceRefresh = false): Sheets
     {
         try {
-            $client = new Client();
-            $client->setApplicationName(config('app.name', 'CustomFormBuilder'));
-            $client->setClientId(config('services.google.client_id', env('GOOGLE_CLIENT_ID')));
-            $client->setClientSecret(config('services.google.client_secret', env('GOOGLE_CLIENT_SECRET')));
-            $client->addScope(Sheets::SPREADSHEETS);
-            $client->addScope('https://www.googleapis.com/auth/drive.file');
+            $client = $this->makeOAuthClient();
+
+            $expiresAt = $user->google_sheets_token_expires_at;
+            $secondsRemaining = $expiresAt ? max(0, (int) now()->diffInSeconds($expiresAt, false)) : 0;
 
             $accessToken = [
                 'access_token' => $user->google_sheets_access_token,
                 'refresh_token' => $user->google_sheets_refresh_token,
                 'created' => time(),
+                'expires_in' => $secondsRemaining,
             ];
 
-            if ($user->google_sheets_token_expires_at) {
-                $accessToken['expires_in'] = max(0, $user->google_sheets_token_expires_at->diffInSeconds(now()));
+            if (!empty($accessToken['access_token'])) {
+                $client->setAccessToken($accessToken);
             }
 
-            $client->setAccessToken($accessToken);
+            $needsRefresh = $forceRefresh
+                || empty($user->google_sheets_access_token)
+                || !$expiresAt
+                || $expiresAt->copy()->subSeconds(60)->isPast()
+                || $client->isAccessTokenExpired();
 
-            // Auto-refresh token if expired
-            if ($client->isAccessTokenExpired() && !empty($user->google_sheets_refresh_token)) {
-                $newToken = $client->fetchAccessTokenWithRefreshToken($user->google_sheets_refresh_token);
-                if (!isset($newToken['error'])) {
-                    $user->update([
-                        'google_sheets_access_token' => $newToken['access_token'] ?? $user->google_sheets_access_token,
-                        'google_sheets_refresh_token' => $newToken['refresh_token'] ?? $user->google_sheets_refresh_token,
-                        'google_sheets_token_expires_at' => isset($newToken['expires_in']) ? now()->addSeconds((int)$newToken['expires_in']) : now()->addHour(),
-                    ]);
+            // Auto-refresh token if expired or expiring soon
+            if ($needsRefresh) {
+                if (empty($user->google_sheets_refresh_token)) {
+                    throw new GoogleSheetException(
+                        "Token akses Google Sheets telah kedaluwarsa dan tidak memiliki refresh token. Silakan klik 'Putuskan Akun' lalu hubungkan ulang via 'Connect with Google'.",
+                        401
+                    );
                 }
+
+                $newToken = $client->fetchAccessTokenWithRefreshToken($user->google_sheets_refresh_token);
+
+                if (isset($newToken['error']) || empty($newToken['access_token'])) {
+                    $errorDetail = $newToken['error_description'] ?? ($newToken['error'] ?? 'Refresh token tidak menghasilkan access token baru.');
+                    Log::warning("Google OAuth refresh failed for user {$user->id}: {$errorDetail}");
+
+                    throw new GoogleSheetException(
+                        "Sesi otorisasi Google Sheets sudah kedaluwarsa atau dicabut. Silakan klik 'Putuskan Akun' lalu hubungkan ulang via 'Connect with Google'.",
+                        401,
+                        $errorDetail
+                    );
+                }
+
+                $mergedToken = array_merge($accessToken, $newToken);
+                $client->setAccessToken($mergedToken);
+
+                $user->update([
+                    'google_sheets_access_token' => $newToken['access_token'],
+                    'google_sheets_refresh_token' => $newToken['refresh_token'] ?? $user->google_sheets_refresh_token,
+                    'google_sheets_token_expires_at' => isset($newToken['expires_in'])
+                        ? now()->addSeconds((int) $newToken['expires_in'])
+                        : now()->addHour(),
+                ]);
             }
 
             return new Sheets($client);
+        } catch (GoogleSheetException $e) {
+            throw $e;
         } catch (Exception $e) {
             Log::warning("Failed to initialize user OAuth Sheets client: " . $e->getMessage() . ". Falling back to service account.");
             return $this->getService();
+        }
+    }
+
+    /**
+     * Execute a Google Sheets API operation with automatic 401 OAuth token refresh & single retry.
+     *
+     * @template T
+     * @param callable(Sheets): T $operation
+     * @return T
+     *
+     * @throws GoogleSheetException
+     */
+    protected function executeWithOAuthRetry(?User $user, callable $operation, string $spreadsheetId, string $sheetName, string $fallbackErrorPrefix): mixed
+    {
+        $service = $this->getServiceForUser($user);
+
+        try {
+            return $operation($service);
+        } catch (GoogleApiClient $e) {
+            if ((int) $e->getCode() === 401 && !$this->sheetsService && $user && !empty($user->google_sheets_refresh_token)) {
+                try {
+                    $refreshedService = $this->createUserOAuthService($user, true);
+                    return $operation($refreshedService);
+                } catch (GoogleApiClient $retryException) {
+                    $this->handleApiException($retryException, $spreadsheetId, $sheetName);
+                }
+            }
+
+            $this->handleApiException($e, $spreadsheetId, $sheetName);
+        } catch (GoogleSheetException $e) {
+            throw $e;
+        } catch (Exception $e) {
+            Log::error("{$fallbackErrorPrefix} error: " . $e->getMessage());
+            throw new GoogleSheetException(
+                "{$fallbackErrorPrefix}: " . $e->getMessage(),
+                500,
+                $e->getMessage(),
+                $e
+            );
         }
     }
 
@@ -145,17 +228,23 @@ class GoogleSheetService
      */
     public function createNewSpreadsheetForUser(User $user, string $title, array $headers = []): array
     {
-        $service = $this->getServiceForUser($user);
+        $created = $this->executeWithOAuthRetry(
+            $user,
+            function (Sheets $service) use ($title) {
+                $spreadsheet = new Spreadsheet([
+                    'properties' => [
+                        'title' => $title,
+                    ],
+                ]);
 
-        $spreadsheet = new Spreadsheet([
-            'properties' => [
-                'title' => $title,
-            ],
-        ]);
-
-        $created = $service->spreadsheets->create($spreadsheet, [
-            'fields' => 'spreadsheetId,properties.title,spreadsheetUrl',
-        ]);
+                return $service->spreadsheets->create($spreadsheet, [
+                    'fields' => 'spreadsheetId,properties.title,spreadsheetUrl',
+                ]);
+            },
+            '',
+            'Sheet1',
+            'Gagal membuat spreadsheet baru di Google Drive'
+        );
 
         $spreadsheetId = $created->getSpreadsheetId();
         $spreadsheetUrl = $created->getSpreadsheetUrl() ?: "https://docs.google.com/spreadsheets/d/{$spreadsheetId}/edit";
@@ -194,29 +283,23 @@ class GoogleSheetService
      */
     public function fetchSheetRows(string $spreadsheetId, string $sheetName, string $range, ?User $user = null): array
     {
-        $service = $this->getServiceForUser($user);
-
         // Format range e.g. "'Sheet1'!A:D"
         $formattedRange = str_contains($range, '!')
             ? $range
             : "'" . trim(str_replace("'", '', $sheetName)) . "'!" . trim($range);
 
-        try {
-            $response = $service->spreadsheets_values->get($spreadsheetId, $formattedRange);
-            $values = $response->getValues();
+        return $this->executeWithOAuthRetry(
+            $user,
+            function (Sheets $service) use ($spreadsheetId, $formattedRange) {
+                $response = $service->spreadsheets_values->get($spreadsheetId, $formattedRange);
+                $values = $response->getValues();
 
-            return is_array($values) ? $values : [];
-        } catch (GoogleApiClient $e) {
-            $this->handleApiException($e, $spreadsheetId, $sheetName);
-        } catch (Exception $e) {
-            Log::error("fetchSheetRows unexpected error: " . $e->getMessage());
-            throw new GoogleSheetException(
-                "Gagal mengambil data baris dari Google Sheets: " . $e->getMessage(),
-                500,
-                $e->getMessage(),
-                $e
-            );
-        }
+                return is_array($values) ? $values : [];
+            },
+            $spreadsheetId,
+            $sheetName,
+            'Gagal mengambil data baris dari Google Sheets'
+        );
     }
 
     /**
@@ -232,32 +315,27 @@ class GoogleSheetService
      */
     public function appendSubmissionRow(string $spreadsheetId, string $sheetName, array $rowValues, ?User $user = null): bool
     {
-        $service = $this->getServiceForUser($user);
         $sheetNameClean = trim(str_replace("'", '', $sheetName));
         $range = "'{$sheetNameClean}'!A:Z";
 
-        try {
-            $body = new ValueRange([
-                'values' => [$rowValues],
-            ]);
+        return $this->executeWithOAuthRetry(
+            $user,
+            function (Sheets $service) use ($spreadsheetId, $range, $rowValues) {
+                $body = new ValueRange([
+                    'values' => [$rowValues],
+                ]);
 
-            $service->spreadsheets_values->append($spreadsheetId, $range, $body, [
-                'valueInputOption' => 'USER_ENTERED',
-                'insertDataOption' => 'INSERT_ROWS',
-            ]);
+                $service->spreadsheets_values->append($spreadsheetId, $range, $body, [
+                    'valueInputOption' => 'USER_ENTERED',
+                    'insertDataOption' => 'INSERT_ROWS',
+                ]);
 
-            return true;
-        } catch (GoogleApiClient $e) {
-            $this->handleApiException($e, $spreadsheetId, $sheetName);
-        } catch (Exception $e) {
-            Log::error("appendSubmissionRow error: " . $e->getMessage());
-            throw new GoogleSheetException(
-                "Gagal menulis baris ke Google Sheets: " . $e->getMessage(),
-                500,
-                $e->getMessage(),
-                $e
-            );
-        }
+                return true;
+            },
+            $spreadsheetId,
+            $sheetName,
+            'Gagal menulis baris ke Google Sheets'
+        );
     }
 
     /**
@@ -265,32 +343,39 @@ class GoogleSheetService
      */
     public function ensureSheetTabExists(string $spreadsheetId, string $sheetName, ?User $user = null): bool
     {
-        $service = $this->getServiceForUser($user);
         $cleanSheetName = trim(str_replace("'", '', $sheetName));
 
         try {
-            $spreadsheet = $service->spreadsheets->get($spreadsheetId);
-            $sheets = $spreadsheet->getSheets() ?: [];
-            foreach ($sheets as $sheet) {
-                if ($sheet->getProperties()?->getTitle() === $cleanSheetName) {
-                    return true;
-                }
-            }
+            return $this->executeWithOAuthRetry(
+                $user,
+                function (Sheets $service) use ($spreadsheetId, $cleanSheetName) {
+                    $spreadsheet = $service->spreadsheets->get($spreadsheetId);
+                    $sheets = $spreadsheet->getSheets() ?: [];
+                    foreach ($sheets as $sheet) {
+                        if ($sheet->getProperties()?->getTitle() === $cleanSheetName) {
+                            return true;
+                        }
+                    }
 
-            // Tab doesn't exist, create it via batchUpdate
-            $addSheetRequest = new AddSheetRequest([
-                'properties' => [
-                    'title' => $cleanSheetName,
-                ],
-            ]);
-            $batchUpdateRequest = new BatchUpdateSpreadsheetRequest([
-                'requests' => [
-                    ['addSheet' => $addSheetRequest],
-                ],
-            ]);
-            $service->spreadsheets->batchUpdate($spreadsheetId, $batchUpdateRequest);
-            Log::info("Created new sheet tab '{$cleanSheetName}' in spreadsheet {$spreadsheetId}.");
-            return true;
+                    // Tab doesn't exist, create it via batchUpdate
+                    $addSheetRequest = new AddSheetRequest([
+                        'properties' => [
+                            'title' => $cleanSheetName,
+                        ],
+                    ]);
+                    $batchUpdateRequest = new BatchUpdateSpreadsheetRequest([
+                        'requests' => [
+                            ['addSheet' => $addSheetRequest],
+                        ],
+                    ]);
+                    $service->spreadsheets->batchUpdate($spreadsheetId, $batchUpdateRequest);
+                    Log::info("Created new sheet tab '{$cleanSheetName}' in spreadsheet {$spreadsheetId}.");
+                    return true;
+                },
+                $spreadsheetId,
+                $sheetName,
+                'ensureSheetTabExists'
+            );
         } catch (Exception $e) {
             Log::warning("ensureSheetTabExists notice: " . $e->getMessage());
             return false;
@@ -319,6 +404,13 @@ class GoogleSheetService
         Log::warning("Google API Sheets Error [{$code}]: {$detail} (Spreadsheet: {$spreadsheetId}, Sheet: {$sheetName})");
 
         switch ($code) {
+            case 401:
+                throw new GoogleSheetException(
+                    "Sesi otorisasi Google Sheets sudah kedaluwarsa atau tidak valid (401 Unauthorized). Silakan klik 'Putuskan Akun' lalu hubungkan ulang via 'Connect with Google'.",
+                    401,
+                    $detail,
+                    $e
+                );
             case 403:
                 throw new GoogleSheetException(
                     "Akses Google Sheets ditolak (403 Forbidden). Pastikan akun Google Anda atau Service Account memiliki hak akses Editor ke spreadsheet ini.",
