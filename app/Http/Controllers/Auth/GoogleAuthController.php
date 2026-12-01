@@ -154,8 +154,13 @@ class GoogleAuthController extends Controller
             ]);
         }
 
+        $lifetimeMinutes = max(1, (int) config('session.lifetime', 60));
+        $durationLabel = $lifetimeMinutes >= 60 && $lifetimeMinutes % 60 === 0
+            ? ($lifetimeMinutes / 60) . ' jam'
+            : $lifetimeMinutes . ' menit';
+
         $message = $request->query('reason') === 'timeout'
-            ? 'Sesi Anda telah berakhir otomatis karena tidak aktif selama 5 menit. Silakan login kembali.'
+            ? "Sesi Anda telah berakhir otomatis karena tidak aktif selama {$durationLabel}. Silakan login kembali."
             : 'Anda telah berhasil logout.';
 
         return redirect()->route('login')->with('message', $message);

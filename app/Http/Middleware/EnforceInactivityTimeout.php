@@ -12,7 +12,7 @@ use Symfony\Component\HttpFoundation\Response;
 class EnforceInactivityTimeout
 {
     /**
-     * Enforce automatic logout after the configured session lifetime (5 minutes),
+     * Enforce automatic logout after the configured session lifetime (default 60 minutes),
      * across both open tabs and closed tab/browser sessions, and block persistent
      * remember-me logins.
      */
@@ -23,7 +23,8 @@ class EnforceInactivityTimeout
         }
 
         if (Auth::guard('web')->check()) {
-            $timeoutSeconds = max(60, (int) config('session.lifetime', 5) * 60);
+            $lifetimeMinutes = max(1, (int) config('session.lifetime', 60));
+            $timeoutSeconds = $lifetimeMinutes * 60;
             $lastActivity = $request->session()->get('last_activity_timestamp');
             $now = time();
 
@@ -45,10 +46,15 @@ class EnforceInactivityTimeout
                     Cookie::queue(Cookie::forget($recallerCookie));
                 }
 
+                $durationLabel = $lifetimeMinutes >= 60 && $lifetimeMinutes % 60 === 0
+                    ? ($lifetimeMinutes / 60) . ' jam'
+                    : $lifetimeMinutes . ' menit';
+                $timeoutMessage = "Sesi Anda telah berakhir otomatis karena tidak aktif selama {$durationLabel}. Silakan login kembali.";
+
                 if ($request->expectsJson() || $request->is('api/*') || $request->is('session/keep-alive')) {
                     return response()->json([
                         'status' => 'error',
-                        'message' => 'Sesi Anda telah berakhir otomatis karena tidak aktif selama 5 menit. Silakan login kembali.',
+                        'message' => $timeoutMessage,
                         'redirect' => route('login'),
                     ], 401);
                 }
@@ -59,7 +65,7 @@ class EnforceInactivityTimeout
 
                 return redirect()
                     ->route('login')
-                    ->with('message', 'Sesi Anda telah berakhir otomatis karena tidak aktif selama 5 menit. Silakan login kembali.');
+                    ->with('message', $timeoutMessage);
             }
 
             $request->session()->put('last_activity_timestamp', $now);

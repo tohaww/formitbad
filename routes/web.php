@@ -54,7 +54,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/session/keep-alive', function (\Illuminate\Http\Request $request) {
         return response()->json([
             'status' => 'ok',
-            'expires_in' => max(60, (int) config('session.lifetime', 5) * 60),
+            'expires_in' => max(60, (int) config('session.lifetime', 60) * 60),
         ]);
     })->name('session.keep_alive');
 

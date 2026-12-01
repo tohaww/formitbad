@@ -34,9 +34,9 @@ class SessionTimeoutTest extends TestCase
         ]);
     }
 
-    public function test_session_lifetime_is_configured_to_five_minutes(): void
+    public function test_session_lifetime_is_configured_to_one_hour(): void
     {
-        $this->assertSame(5, config('session.lifetime'));
+        $this->assertSame(60, config('session.lifetime'));
         $this->assertFalse((bool) config('session.expire_on_close'));
     }
 
@@ -62,10 +62,10 @@ class SessionTimeoutTest extends TestCase
         $this->assertNull($devAdmin->fresh()->remember_token);
     }
 
-    public function test_active_session_within_five_minutes_stays_authenticated(): void
+    public function test_active_session_within_one_hour_stays_authenticated(): void
     {
         $response = $this->actingAs($this->user)
-            ->withSession(['last_activity_timestamp' => time() - 290])
+            ->withSession(['last_activity_timestamp' => time() - 3500])
             ->get(route('dashboard'));
 
         $response->assertOk()
@@ -75,10 +75,10 @@ class SessionTimeoutTest extends TestCase
         $this->assertAuthenticatedAs($this->user);
     }
 
-    public function test_session_idle_over_five_minutes_logs_out_and_redirects_to_login(): void
+    public function test_session_idle_over_one_hour_logs_out_and_redirects_to_login(): void
     {
         $response = $this->actingAs($this->user)
-            ->withSession(['last_activity_timestamp' => time() - 301])
+            ->withSession(['last_activity_timestamp' => time() - 3601])
             ->get(route('dashboard'));
 
         $response->assertRedirect(route('login'))
@@ -87,10 +87,10 @@ class SessionTimeoutTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_session_idle_over_five_minutes_on_root_logs_out_and_shows_landing_page(): void
+    public function test_session_idle_over_one_hour_on_root_logs_out_and_shows_landing_page(): void
     {
         $response = $this->actingAs($this->user)
-            ->withSession(['last_activity_timestamp' => time() - 305])
+            ->withSession(['last_activity_timestamp' => time() - 3605])
             ->get('/');
 
         $response->assertOk()
@@ -99,10 +99,10 @@ class SessionTimeoutTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_session_idle_over_five_minutes_on_json_endpoint_returns_401(): void
+    public function test_session_idle_over_one_hour_on_json_endpoint_returns_401(): void
     {
         $response = $this->actingAs($this->user)
-            ->withSession(['last_activity_timestamp' => time() - 301])
+            ->withSession(['last_activity_timestamp' => time() - 3601])
             ->getJson('/api/dashboard/forms/' . $this->form->id . '/integrations');
 
         $response->assertStatus(401)
@@ -114,21 +114,21 @@ class SessionTimeoutTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_keep_alive_endpoint_works_within_five_minutes_and_rejects_after_timeout(): void
+    public function test_keep_alive_endpoint_works_within_one_hour_and_rejects_after_timeout(): void
     {
         $activeResponse = $this->actingAs($this->user)
-            ->withSession(['last_activity_timestamp' => time() - 120])
+            ->withSession(['last_activity_timestamp' => time() - 1800])
             ->postJson(route('session.keep_alive'));
 
         $activeResponse->assertOk()
             ->assertJson([
                 'status' => 'ok',
-                'expires_in' => 300,
+                'expires_in' => 3600,
             ]);
         $this->assertAuthenticatedAs($this->user);
 
         $expiredResponse = $this->actingAs($this->user)
-            ->withSession(['last_activity_timestamp' => time() - 301])
+            ->withSession(['last_activity_timestamp' => time() - 3601])
             ->postJson(route('session.keep_alive'));
 
         $expiredResponse->assertStatus(401);
@@ -141,7 +141,7 @@ class SessionTimeoutTest extends TestCase
             ->get(route('logout.get', ['reason' => 'timeout']));
 
         $response->assertRedirect(route('login'))
-            ->assertSessionHas('message', 'Sesi Anda telah berakhir otomatis karena tidak aktif selama 5 menit. Silakan login kembali.');
+            ->assertSessionHas('message', 'Sesi Anda telah berakhir otomatis karena tidak aktif selama 1 jam. Silakan login kembali.');
 
         $this->assertGuest();
     }

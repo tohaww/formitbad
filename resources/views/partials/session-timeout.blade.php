@@ -1,7 +1,7 @@
 @auth
 <script>
 (function () {
-    const TIMEOUT_MS = {{ max(60, (int) config('session.lifetime', 5) * 60) * 1000 }};
+    const TIMEOUT_MS = {{ max(60, (int) config('session.lifetime', 60) * 60) * 1000 }};
     const KEEP_ALIVE_INTERVAL_MS = 60 * 1000;
     const CHECK_INTERVAL_MS = 5 * 1000;
     const ACTIVITY_THROTTLE_MS = 2000;
